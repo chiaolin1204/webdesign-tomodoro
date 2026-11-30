@@ -95,8 +95,84 @@ function friendlyError(error) {
 }
 
 // ---------- 登入 / 登出 ----------
+// ---------- App 內建瀏覽器偵測（IG、FB、LINE…） ----------
+// Google 不允許在這些 App 的內建瀏覽器裡登入，要請使用者改用 Chrome／Safari 開啟
+const UA = navigator.userAgent || "";
+const IN_APP_BROWSER = (() => {
+    if (/Instagram/i.test(UA)) return "Instagram";
+    if (/FBAN|FBAV|FB_IAB|FBIOS/i.test(UA)) return "Facebook";
+    if (/\bLine\//i.test(UA)) return "LINE";
+    if (/Threads/i.test(UA)) return "Threads";
+    if (/MicroMessenger/i.test(UA)) return "WeChat";
+    return null;
+})();
+const IS_ANDROID = /Android/i.test(UA);
+const IS_IOS = /iPhone|iPad|iPod/i.test(UA);
+
+// LINE 支援在網址加上 openExternalBrowser=1，直接用外部瀏覽器開啟
+if (IN_APP_BROWSER === "LINE" && !new URLSearchParams(location.search).has("openExternalBrowser")) {
+    const url = new URL(location.href);
+    url.searchParams.set("openExternalBrowser", "1");
+    location.replace(url.toString());
+}
+
+function showInAppBrowserNotice() {
+    if (!IN_APP_BROWSER || document.getElementById("inapp-notice")) return;
+    const pageUrl = location.href.replace(/[?&]openExternalBrowser=1/, "");
+    const notice = document.createElement("div");
+    notice.id = "inapp-notice";
+    notice.className = "inapp-notice";
+    notice.setAttribute("role", "alert");
+
+    const text = document.createElement("p");
+    text.className = "inapp-notice-text";
+    text.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> 你正在 <strong>${IN_APP_BROWSER}</strong> 的內建瀏覽器中，無法使用 Google 登入。`;
+    const howTo = document.createElement("p");
+    howTo.className = "inapp-notice-how";
+    howTo.textContent = IS_IOS
+        ? "請點右上角「⋯」或分享按鈕，選擇「在 Safari 中開啟」／「在外部瀏覽器中開啟」。"
+        : IS_ANDROID
+            ? "請點下方按鈕用 Chrome 開啟，或點右上角「⋮」選擇「在外部瀏覽器中開啟」。"
+            : "請點「複製網址」，貼到 Chrome、Edge 或 Safari 開啟。";
+
+    const actions = document.createElement("div");
+    actions.className = "inapp-notice-actions";
+    if (IS_ANDROID) {
+        const open = document.createElement("a");
+        open.className = "btn btn-primary";
+        const target = new URL(pageUrl);
+        open.href = `intent://${target.host}${target.pathname}${target.search}#Intent;scheme=https;package=com.android.chrome;end`;
+        open.textContent = "用 Chrome 開啟";
+        actions.appendChild(open);
+    }
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn btn-secondary";
+    copy.textContent = "複製網址";
+    copy.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(pageUrl);
+            copy.textContent = "已複製，貼到 Chrome／Safari 開啟";
+        } catch {
+            prompt("複製這個網址，貼到 Chrome 或 Safari 開啟：", pageUrl);
+        }
+    });
+    actions.appendChild(copy);
+
+    notice.append(text, howTo, actions);
+    document.body.prepend(notice);
+}
+
+if (IN_APP_BROWSER) showInAppBrowserNotice();
+
 $("google-login-btn").addEventListener("click", async () => {
     errorText.textContent = "";
+    if (IN_APP_BROWSER) {
+        errorText.textContent = `${IN_APP_BROWSER} 內建瀏覽器無法使用 Google 登入，請用 Chrome 或 Safari 開啟這個網站。`;
+        showInAppBrowserNotice();
+        
+        return;
+    }
     try {
         await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (error) {

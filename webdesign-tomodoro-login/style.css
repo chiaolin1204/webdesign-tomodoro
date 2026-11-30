@@ -1905,3 +1905,16 @@ svg {
     .member-avatar { width: 58px; height: 58px; font-size: 22px; }
     .member-clock { font-size: 24px; }
 }
+
+/* ================= App 內建瀏覽器提示（IG、FB、LINE） ================= */
+.inapp-notice {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; box-sizing: border-box; width: 100%;
+    background-color: #FFF4E5; border-top: 2px solid #F6A36F; border-radius: 20px 20px 0 0;
+    padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px;
+    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.12);
+}
+.inapp-notice-text { margin: 0; color: #9A4A1F; font-size: 15px; font-weight: 700; line-height: 1.6; }
+.inapp-notice-text i { margin-right: 4px; }
+.inapp-notice-how { margin: 0; color: var(--text-dark); font-size: 14px; line-height: 1.6; }
+.inapp-notice-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.inapp-notice-actions .btn { padding: 10px 20px; font-size: 15px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
