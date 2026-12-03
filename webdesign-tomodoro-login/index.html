@@ -13,11 +13,11 @@
     <div class="app-container">
         
         <!-- ================= 左側：共用導覽列 ================= -->
-        <aside class="sidebar">
-            <div class="logo-box">
-                <img src="images/logo.svg" alt="Tomodoro Logo" class="logo-img">
-            </div>
-            <nav class="nav-menu">
+        <aside class="sidebar" id="sidebar">
+            <button type="button" class="logo-box" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="打開導覽列" title="打開導覽列">
+                <img src="images/logo.svg" alt="" class="logo-img">
+            </button>
+            <nav class="nav-menu" id="nav-menu">
                 <a href="#" class="nav-item active" onclick="switchPage('page-timer', event)">
                     <i class="fa-solid fa-clock"></i>
                     <span>專注計時</span>
@@ -124,7 +124,7 @@
                             <div class="setting-label">專注 ( 分 )</div>
                             <div class="setting-controls">
                                 <button class="circle-btn"><i class="fa-solid fa-minus"></i></button>
-                                <input class="setting-value" type="number" min="1" max="1440" step="1" value="25" readonly aria-label="專注分鐘" title="連續點擊兩下可輸入數值">
+                                <input class="setting-value" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1440" step="1" value="25" readonly aria-label="專注分鐘" title="連續點擊兩下可輸入數值">
                                 <button class="circle-btn"><i class="fa-solid fa-plus"></i></button>
                             </div>
                         </div>
@@ -132,7 +132,7 @@
                             <div class="setting-label">休息 ( 分 )</div>
                             <div class="setting-controls">
                                 <button class="circle-btn"><i class="fa-solid fa-minus"></i></button>
-                                <input class="setting-value" type="number" min="1" max="1440" step="1" value="5" readonly aria-label="休息分鐘" title="連續點擊兩下可輸入數值">
+                                <input class="setting-value" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="1440" step="1" value="5" readonly aria-label="休息分鐘" title="連續點擊兩下可輸入數值；設為 0 代表不休息">
                                 <button class="circle-btn"><i class="fa-solid fa-plus"></i></button>
                             </div>
                         </div>
@@ -140,7 +140,7 @@
                             <div class="setting-label">番茄數</div>
                             <div class="setting-controls">
                                 <button class="circle-btn"><i class="fa-solid fa-minus"></i></button>
-                                <input class="setting-value" type="number" min="1" max="99" step="1" value="4" readonly aria-label="番茄數" title="連續點擊兩下可輸入數值">
+                                <input class="setting-value" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="99" step="1" value="4" readonly aria-label="番茄數" title="連續點擊兩下可輸入數值">
                                 <button class="circle-btn"><i class="fa-solid fa-plus"></i></button>
                             </div>
                         </div>
@@ -372,6 +372,7 @@
                         <div class="room-invite">
                             <span class="room-invite-label">邀請碼</span>
                             <strong id="room-code" class="room-code"></strong>
+                            <button id="room-copy-code-btn" class="profile-icon-btn" type="button" aria-label="複製邀請碼" title="複製邀請碼"><i class="fa-regular fa-copy"></i></button>
                             <button id="room-copy-btn" class="profile-icon-btn" type="button" aria-label="複製邀請連結" title="複製邀請連結"><i class="fa-solid fa-link"></i></button>
                         </div>
                     </div>
