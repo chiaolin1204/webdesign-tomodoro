@@ -256,6 +256,12 @@ function runLoopTimer() {
                     updateTomatoDisplayUI();
                 }
 
+                // 休息時間設為 0：不休息，直接接下一顆番茄（或全部完成）
+                if (breakTimeSetting <= 0) {
+                    startNextFocusOrFinish();
+                    return;
+                }
+
                 isWorkMode = false;
                 totalSeconds = breakTimeSetting * 60;
                 startBtn.innerText = "休息中...";
@@ -266,31 +272,36 @@ function runLoopTimer() {
                 notifyTimerState();
 
             } else {
-                if (remainingTomatoes > 0) {
-                    isWorkMode = true;
-                    totalSeconds = workTimeSetting * 60;
-                    startBtn.innerText = "專注計時中...";
-                    updateTimerDisplay();
-
-                    const focusStartTime = Date.now();
-                    targetTime = focusStartTime + totalSeconds * 1000;
-                    focusTrackingStartedAt = focusStartTime;
-                    focusTrackingTaskId = activeTaskId;
-                    runLoopTimer();
-                    notifyTimerState();
-                } else {
-                    isRunning = false;
-                    startBtn.innerText = "開始";
-                    isWorkMode = true;
-                    remainingTomatoes = tomatoCountSetting;
-                    totalSeconds = workTimeSetting * 60;
-                    updateTimerDisplay();
-                    updateTomatoDisplayUI();
-                    notifyTimerState();
-                }
+                startNextFocusOrFinish();
             }
         }
     }, 1000);
+}
+
+// 休息結束（或不休息）後：還有番茄就開始下一顆專注，沒有就全部完成
+function startNextFocusOrFinish() {
+    if (remainingTomatoes > 0) {
+        isWorkMode = true;
+        totalSeconds = workTimeSetting * 60;
+        startBtn.innerText = "專注計時中...";
+        updateTimerDisplay();
+
+        const focusStartTime = Date.now();
+        targetTime = focusStartTime + totalSeconds * 1000;
+        focusTrackingStartedAt = focusStartTime;
+        focusTrackingTaskId = activeTaskId;
+        runLoopTimer();
+        notifyTimerState();
+    } else {
+        isRunning = false;
+        startBtn.innerText = "開始";
+        isWorkMode = true;
+        remainingTomatoes = tomatoCountSetting;
+        totalSeconds = workTimeSetting * 60;
+        updateTimerDisplay();
+        updateTomatoDisplayUI();
+        notifyTimerState();
+    }
 }
 
 if (resetBtn) {
@@ -335,7 +346,7 @@ window.applyRemoteTimerState = function(state, options = {}) {
         focusTrackingTaskId = null;
 
         if (state.workTimeSetting) { workTimeSetting = state.workTimeSetting; setSettingInput(workValueEl, workTimeSetting); }
-        if (state.breakTimeSetting) { breakTimeSetting = state.breakTimeSetting; setSettingInput(breakValueEl, breakTimeSetting); }
+        if (typeof state.breakTimeSetting === 'number') { breakTimeSetting = state.breakTimeSetting; setSettingInput(breakValueEl, breakTimeSetting); }
         if (state.tomatoCountSetting) { tomatoCountSetting = state.tomatoCountSetting; setSettingInput(tomatoValueEl, tomatoCountSetting); }
         if (typeof state.remainingTomatoes === 'number') remainingTomatoes = state.remainingTomatoes;
         isWorkMode = state.isWorkMode !== false;
@@ -660,7 +671,7 @@ if (settingCards.length >= 3) {
     const breakBtns = settingCards[1].querySelectorAll('.circle-btn');
     if (breakBtns.length >= 2) {
         breakBtns[0].addEventListener('click', () => {
-            if (breakTimeSetting > 1) {
+            if (breakTimeSetting > 0) {   // 休息可以設成 0（不休息）
                 breakTimeSetting--;
                 breakValueEl.value = breakTimeSetting;
                 breakValueEl.readOnly = true;
@@ -711,11 +722,34 @@ const applyBtn = document.querySelector('.btn-apply');
     element.addEventListener('input', () => {
         element.removeAttribute('aria-invalid');
     });
-    element.addEventListener('dblclick', () => {
-        if (isRunning) return;
+    const startEditing = () => {
+        if (isRunning || !element.readOnly) return;
         element.readOnly = false;
         element.focus();
         element.select();
+    };
+    // 電腦：滑鼠點兩下
+    element.addEventListener('dblclick', startEditing);
+    // 手機：手指點兩下（手機的 dblclick 常被瀏覽器拿去放大畫面，所以自己判斷）
+    let lastTapAt = 0;
+    element.addEventListener('touchend', (event) => {
+        if (!element.readOnly) return;
+        const now = Date.now();
+        if (now - lastTapAt < 400) {
+            event.preventDefault();   // 不要放大畫面
+            lastTapAt = 0;
+            startEditing();
+        } else {
+            lastTapAt = now;
+        }
+    });
+    // 輸入完按 Enter（手機鍵盤的「完成／前往」）就直接套用
+    element.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && applyBtn) {
+            event.preventDefault();
+            element.blur();
+            applyBtn.click();
+        }
     });
 });
 
@@ -725,16 +759,16 @@ if (applyBtn) {
 
         const settings = [
             { element: workValueEl, setValue: value => { workTimeSetting = value; }, max: 1440 },
-            { element: breakValueEl, setValue: value => { breakTimeSetting = value; }, max: 1440 },
+            { element: breakValueEl, setValue: value => { breakTimeSetting = value; }, max: 1440, min: 0 },
             { element: tomatoValueEl, setValue: value => {
                 tomatoCountSetting = value;
                 remainingTomatoes = value;
             }, max: 99 }
         ];
         let invalidElement = null;
-        settings.forEach(({ element, max }) => {
+        settings.forEach(({ element, max, min = 1 }) => {
             const value = element.valueAsNumber;
-            const isValid = Number.isInteger(value) && value >= 1 && value <= max;
+            const isValid = Number.isInteger(value) && value >= min && value <= max;
             element.setAttribute('aria-invalid', String(!isValid));
             if (!isValid && !invalidElement) invalidElement = element;
         });
@@ -1558,3 +1592,47 @@ document.addEventListener('DOMContentLoaded', () => {
         eyedropperButton.title = '此瀏覽器不支援滴管，請使用自訂調色盤滑動選色';
     }
 });
+
+
+// ==========================================
+// 導覽列收合：平常只顯示番茄 logo，點一下才展開
+// ==========================================
+(function setupNavToggle() {
+    const appContainer = document.querySelector('.app-container');
+    const toggle = document.getElementById('nav-toggle');
+    const sidebar = document.getElementById('sidebar');
+    if (!appContainer || !toggle || !sidebar) return;
+
+    function setNavOpen(open) {
+        appContainer.classList.toggle('nav-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        const label = open ? '收起導覽列' : '打開導覽列';
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+    }
+
+    toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setNavOpen(!appContainer.classList.contains('nav-open'));
+    });
+
+    // 選了頁面就自動收起；收起時只看得到 icon，滑鼠移上去會顯示名稱
+    document.querySelectorAll('.nav-item').forEach((item) => {
+        const label = item.querySelector('span');
+        if (label) {
+            item.title = label.textContent.trim();
+            item.setAttribute('aria-label', label.textContent.trim());
+        }
+        item.addEventListener('click', () => setNavOpen(false));
+    });
+
+    // 點導覽列以外的地方、或按 Esc 也會收起
+    document.addEventListener('click', (event) => {
+        if (appContainer.classList.contains('nav-open') && !sidebar.contains(event.target)) setNavOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') setNavOpen(false);
+    });
+
+    setNavOpen(false);
+})();
