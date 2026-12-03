@@ -389,6 +389,20 @@ function backToLobby(message = "") {
 
 $("room-back-btn").addEventListener("click", () => backToLobby());
 
+// 只複製 6 碼邀請碼（已經開著番茄鐘的朋友，直接貼到「加入讀書室」就好，不用開新分頁）
+async function copyInviteCode() {
+    if (!currentRoom) return;
+    try {
+        await navigator.clipboard.writeText(currentRoom.inviteCode);
+        toast(`已複製邀請碼 ${currentRoom.inviteCode}`);
+    } catch {
+        prompt("複製這組邀請碼傳給朋友：", currentRoom.inviteCode);
+    }
+}
+$("room-copy-code-btn").addEventListener("click", copyInviteCode);
+$("room-code").addEventListener("click", copyInviteCode);
+$("room-code").title = "點一下複製邀請碼";
+
 $("room-copy-btn").addEventListener("click", async () => {
     if (!currentRoom) return;
     const link = `${location.origin}${location.pathname}?room=${currentRoom.inviteCode}`;
