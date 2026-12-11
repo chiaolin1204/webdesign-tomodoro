@@ -10,7 +10,7 @@ import { getAI, getGenerativeModel, GoogleAIBackend } from "https://www.gstatic.
 
 // ===== 要自己填的設定 =====
 const RECAPTCHA_SITE_KEY = "6Ldl2UQuAAAAAOmedH7K-wfDPNhNKSX-WWHxWMGX";          // 步驟 3 建立的 reCAPTCHA Enterprise 網站金鑰，貼在引號裡
-const MODEL_NAME = "gemini-3.8-flash";   // 使用的 AI 模型（之後想換，改這裡就好）
+const MODEL_NAME = "gemini-3.5-flash-lite";   // 使用的 AI 模型（之後想換，改這裡就好）
 const DAILY_LIMIT = 30;                  // 每個瀏覽器每天最多問 AI 幾次，避免免費額度被用光
 
 // 和 auth.js 一樣的 Firebase 專案設定（這些是公開資訊，可以放在網頁裡）
@@ -97,8 +97,33 @@ function setup() {
     const model = getGenerativeModel(ai, {
         model: MODEL_NAME,
         systemInstruction: CHARACTER_PROMPT,
-        generationConfig: { maxOutputTokens: 300, temperature: 0.9 }
+        generationConfig: { maxOutputTokens: 2048, temperature: 0.9 }   // 新模型會先「思考」再回答，思考也會用掉字數，所以上限要給大一點
     });
+
+    // 檢查用：在 Console 輸入 TomodoroAITest() 按 Enter，會一步一步顯示哪裡出問題（沒有時間限制）
+    window.TomodoroAITest = async () => {
+        let t = performance.now();
+        try {
+            const token = await getToken(appCheck, false);
+            console.info(`① App Check：成功（${Math.round(performance.now() - t)} 毫秒）`, token.token ? "有拿到驗證碼" : "沒有驗證碼");
+        } catch (error) {
+            console.error("① App Check：失敗", error);
+            return;
+        }
+        t = performance.now();
+        console.info("② 正在問 Gemini…（請等它跑完，可能要一段時間）");
+        try {
+            const result = await model.generateContent("用一句話跟我打招呼");
+            const candidate = (result.response.candidates || [])[0] || {};
+            console.info(`② Gemini：有回應（${Math.round(performance.now() - t)} 毫秒）`, {
+                回答: result.response.text(),
+                結束原因: candidate.finishReason,
+                用量: result.response.usageMetadata
+            });
+        } catch (error) {
+            console.error(`② Gemini：失敗（${Math.round(performance.now() - t)} 毫秒）`, error);
+        }
+    };
 
     // chat.js 比對不到時會呼叫這個函式
     window.TomodoroChatAI = async (message, context = {}) => {
@@ -115,8 +140,10 @@ function setup() {
         const started = performance.now();
         const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout（超過 30 秒）")), 30000));
         const result = await Promise.race([chat.sendMessage(`${message}\n${describeContext(context)}`), timeout]);
-        console.info(`[Tomodoro AI] 回覆花了 ${Math.round(performance.now() - started)} 毫秒`);
-        return result.response.text().trim();
+        const text = result.response.text().trim();
+        const candidate = (result.response.candidates || [])[0] || {};
+        console.info(`[Tomodoro AI] 回覆花了 ${Math.round(performance.now() - started)} 毫秒`, text ? "" : `（回答是空的，結束原因：${candidate.finishReason}）`);
+        return text;
     };
     console.info("[Tomodoro AI] 已接上 Gemini：", MODEL_NAME);
 }
