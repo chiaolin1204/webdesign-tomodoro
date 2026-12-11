@@ -627,6 +627,7 @@ const PARTNER_KEY = "tomodoro_partner";          // 使用者選的互動夥伴 
 const CHEER_COOLDOWN = 30 * 1000;                // 對同一個朋友，30 秒只能加油一次
 const LINE_GAP = 3400;                           // 一來一往對話，每句間隔
 const PARTNER_ACTIVE = ["focusing", "break", "paused"];
+const MODE_KEY = "tomodoro_partner_mode";        // "duo"＝連線（預設）、"solo"＝單人
 
 let companionRoomId = null;
 let companionMembers = [];
@@ -663,6 +664,7 @@ function getChosenPartner() {
 }
 
 function setChosenPartner(roomId, uid) {
+    if (uid) localStorage.setItem(MODE_KEY, "duo");   // 選了夥伴就切回連線模式
     if (uid) localStorage.setItem(PARTNER_KEY, JSON.stringify({ roomId, uid }));
     else localStorage.removeItem(PARTNER_KEY);
     if (roomId) setCompanionRoom(roomId);
@@ -673,6 +675,37 @@ function setChosenPartner(roomId, uid) {
 function isChosenPartner(roomId, uid) {
     const chosen = getChosenPartner();
     return !!chosen && chosen.roomId === roomId && chosen.uid === uid;
+}
+
+// ---------- 單人／連線模式 ----------
+const modeBox = $("partner-mode");
+const modeHint = $("partner-mode-hint");
+
+function getPartnerMode() {
+    return localStorage.getItem(MODE_KEY) === "solo" ? "solo" : "duo";
+}
+
+function renderModeToggle(hasPartner) {
+    if (!modeBox) return;
+    const show = !!currentUser && Object.keys(myRooms).length > 0;
+    modeBox.hidden = !show;
+    if (!show) return;
+    const mode = getPartnerMode();
+    modeBox.querySelectorAll(".partner-mode-btn").forEach((btn) => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    modeHint.textContent = mode === "duo" && !hasPartner ? "等朋友開始專注…" : "";
+}
+
+if (modeBox) {
+    modeBox.addEventListener("click", (event) => {
+        const btn = event.target.closest(".partner-mode-btn");
+        if (!btn) return;
+        localStorage.setItem(MODE_KEY, btn.dataset.mode);
+        renderPartner();
+    });
 }
 
 // ---------- 監聽讀書室 ----------
@@ -1019,11 +1052,19 @@ function renderPartner() {
     if (!partnerStage) return;
     if (!currentUser || !companionRoomId) {
         setPartner(null);
+        renderModeToggle(false);
+        return;
+    }
+    // 單人模式：只有自己的角色
+    if (getPartnerMode() === "solo") {
+        setPartner(null);
+        renderModeToggle(false);
         return;
     }
     const others = liveOthers();
     const partner = pickPartner(others);
     setPartner(partner);
+    renderModeToggle(!!partner);
     if (!partner) return;
 
     const avatarKey = JSON.stringify(partner.avatar || {});

@@ -128,6 +128,13 @@
                     </div>
                 </div>
 
+                <!-- 專注模式切換：單人（只有自己）／連線（和讀書室朋友的角色一起） -->
+                <div id="partner-mode" class="partner-mode" role="group" aria-label="專注模式" hidden>
+                    <button type="button" class="partner-mode-btn" data-mode="solo" aria-pressed="false"><i class="fa-solid fa-user" aria-hidden="true"></i> 單人</button>
+                    <button type="button" class="partner-mode-btn" data-mode="duo" aria-pressed="false"><i class="fa-solid fa-user-group" aria-hidden="true"></i> 連線</button>
+                    <span id="partner-mode-hint" class="partner-mode-hint" role="status"></span>
+                </div>
+
                 <!-- 1. 角色紙娃框 + 左右兩側隨機對話框舞台 -->
                 <div class="character-stage" id="character-stage">
                     <!-- 互動夥伴：多人連線中，一位正在專注的朋友的角色（點一下幫他加油） -->
@@ -234,6 +241,11 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- 和角色聊天 -->
+                    <button id="chat-open-btn" class="chat-open-btn" type="button" title="和角色聊天" aria-label="和角色聊天" aria-controls="chat-panel" aria-expanded="false">
+                        <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
+                    </button>
 
                     <!-- 關閉對話框功能後的喚醒按鈕 -->
                     <button id="speech-reopen-btn" class="speech-reopen-btn" type="button" title="開啟角色對話框設定" aria-label="開啟角色對話框設定" hidden>
@@ -632,7 +644,23 @@
         </div>
     </dialog>
 
+    <!-- 和角色聊天：使用教學問答＋陪伴 -->
+    <section id="chat-panel" class="chat-panel" aria-label="和角色聊天" hidden>
+        <div class="chat-header">
+            <span class="chat-title"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i> 和角色聊天</span>
+            <button id="chat-close-btn" class="chat-close-btn" type="button" aria-label="關閉聊天">✕</button>
+        </div>
+        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+        <div id="chat-chips" class="chat-chips"></div>
+        <form id="chat-form" class="chat-form" autocomplete="off">
+            <input id="chat-input" class="chat-input" type="text" maxlength="200" placeholder="想問什麼、想聊什麼都可以～" aria-label="輸入訊息">
+            <button class="chat-send-btn" type="submit" aria-label="送出"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i></button>
+        </form>
+    </section>
+
     <script src="tomoto.js"></script>
+    <script src="chat.js"></script>
+    <script type="module" src="ai.js"></script>
     <script type="module" src="auth.js"></script>
     <script type="module" src="rooms.js"></script>
     <script type="module" src="timersync.js"></script>
