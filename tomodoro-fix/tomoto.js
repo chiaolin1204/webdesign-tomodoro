@@ -1171,6 +1171,7 @@ const selectedShopItems = {
     outer: 'ou_1',
     shoes: 'sh_1'
 };
+const DEFAULT_SHOP_SELECTION = { ...selectedShopItems }; // 多人連線：朋友沒有設定的部位用預設款
 let isShopPreviewMode = false;
 let previewShopItems = { ...selectedShopItems };
 
@@ -1184,7 +1185,7 @@ const shopItemsData = [
     { id: 'mouth_1', category: 'mouth', name: '嘴巴 01', mask: 'images/avatar/mouth_01.png', line: 'images/avatar/mouth_01.png' },
     { id: 'mouth_2', category: 'mouth', name: '嘴巴 02', mask: 'images/avatar/mouth_02.png', line: 'images/avatar/mouth_02.png' },
     { id: 'mouth_3', category: 'mouth', name: '嘴巴 03', mask: 'images/avatar/mouth_03.png', line: 'images/avatar/mouth_03.png' },
-    { id: 'mouth_4', category: 'mouth', name: '嘴巴 04', mask: 'images/avatar/mouth_04.png', line: 'images/avatar/mouth_04.png' },
+    { id: 'mouth_4', category: 'mouth', name: '嘴巴 04', mask: 'images/avatar/mouth_04.PNG', line: 'images/avatar/mouth_04.PNG' },
 
     // --- 眉毛 (eyebrow) ---
     { id: 'eyebrow_1', category: 'eyebrow', name: '眉毛 01', mask: 'images/avatar/eyebrow_01.png', line: 'images/avatar/eyebrow_01.png' },
@@ -1352,6 +1353,7 @@ function renderShopGrid(category = 'all') {
                 previewShopItems[item.category] = item.id;
             } else {
                 selectedShopItems[item.category] = item.id;
+                notifyAvatarChanged();
             }
             setActiveColorCategory(item.category);
             const targetContainers = isShopPreviewMode
@@ -1547,7 +1549,7 @@ window.applyColor = function(hexColor) {
     if (colorInput && colorInput.value.toLowerCase() !== hexColor.toLowerCase()) {
         colorInput.value = hexColor;
     }
-
+    notifyAvatarChanged();
 };
 
 window.pickScreenColor = async function() {
@@ -2943,3 +2945,114 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 })();
+
+// ==========================================
+// 12. 多人連線：把角色穿搭分享給讀書室的朋友（rooms.js 使用）
+// ==========================================
+function notifyAvatarChanged() {
+    window.dispatchEvent(new CustomEvent('tomodoro:avatar'));
+}
+
+// 我的角色設定：穿哪些部位＋每個部位的顏色
+window.getAvatarConfig = function() {
+    const mouthGroup = document.querySelector('#avatar-svg-container .avatar-mouth-group');
+    return {
+        items: { ...selectedShopItems },
+        colors: { ...shopColors },
+        mouth: mouthGroup ? mouthGroup.dataset.activeMouth || null : null
+    };
+};
+
+// 依照朋友的設定，畫出一個小角色（複製自己角色的圖層結構，再換成朋友的部位和顏色）
+function equipBuddyItem(container, item, color) {
+    const layerNames = avatarLayerNames[item.category];
+    let maskLayer = null;
+    let lineLayer = null;
+
+    if (item.category === 'ahoge') {
+        const masks = [...container.querySelectorAll('img.avatar-mask[alt^="ahoge"]')];
+        const lines = [...container.querySelectorAll('img.avatar-line[alt^="ahoge"]')];
+        masks.forEach((layer, index) => { layer.style.display = (!item.none && index === 0) ? '' : 'none'; });
+        lines.forEach((layer, index) => { layer.style.display = (!item.none && index === 0) ? '' : 'none'; });
+        maskLayer = masks[0];
+        lineLayer = lines[0];
+    } else if (layerNames) {
+        if (layerNames.mask) maskLayer = container.querySelector(`img.avatar-mask[alt="${layerNames.mask}"]`);
+        if (layerNames.line) lineLayer = container.querySelector(`img.avatar-line[alt="${layerNames.line}"]`);
+    }
+
+    let tint = container.querySelector(`.buddy-mask-tint[data-category="${item.category}"]`);
+    if (item.none) {
+        if (maskLayer) maskLayer.style.display = 'none';
+        if (lineLayer) lineLayer.style.display = 'none';
+        if (tint) tint.style.display = 'none';
+        return;
+    }
+    if (!lineLayer) return;
+
+    if (maskLayer) {
+        maskLayer.style.display = '';
+        maskLayer.src = item.mask;
+        maskLayer.style.visibility = 'hidden';
+    }
+    if (!tint) {
+        tint = document.createElement('div');
+        tint.className = 'buddy-mask-tint';
+        tint.dataset.category = item.category;
+        container.appendChild(tint);
+    }
+    tint.style.display = '';
+    const maskImage = `url("${item.mask}")`;
+    tint.style.maskImage = maskImage;
+    tint.style.setProperty('-webkit-mask-image', maskImage);
+    tint.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(color || '') ? color : defaultShopColor;
+    tint.style.zIndex = maskLayer ? maskLayer.style.zIndex : String(Math.max(0, Number(lineLayer.style.zIndex) - 1));
+
+    lineLayer.src = item.line;
+    lineLayer.style.filter = item.category === 'ahoge' && item.mask === item.line
+        ? 'drop-shadow(1px 0 #8E4849) drop-shadow(-1px 0 #8E4849) drop-shadow(0 1px #8E4849) drop-shadow(0 -1px #8E4849)'
+        : '';
+    lineLayer.style.display = '';
+    lineLayer.classList.toggle('avatar-layer-line-original', item.mask === item.line);
+}
+
+window.renderBuddyAvatar = function(host, config = {}) {
+    const template = document.querySelector('#avatar-svg-container .avatar-layered-container');
+    if (!host || !template) return;
+    const clone = template.cloneNode(true);
+    clone.className = 'buddy-layered-container';
+    clone.removeAttribute('style');
+    clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    clone.querySelectorAll('.avatar-mask-tint').forEach(el => el.remove());
+    clone.querySelectorAll('img').forEach(img => { img.alt = img.alt || ''; img.setAttribute('aria-hidden', 'true'); });
+
+    const items = { ...DEFAULT_SHOP_SELECTION, ...(config.items || {}) };
+    const colors = config.colors || {};
+    Object.entries(items).forEach(([category, itemId]) => {
+        const item = shopItemsData.find(entry => entry.id === itemId && entry.category === category)
+            || shopItemsData.find(entry => entry.id === DEFAULT_SHOP_SELECTION[category]);
+        if (item) equipBuddyItem(clone, item, colors[category]);
+    });
+
+    const mouthGroup = clone.querySelector('.avatar-mouth-group');
+    if (mouthGroup) {
+        const fromItem = /^mouth_(\d)$/.exec(items.mouth || '');
+        // 改名，主角色說話時才不會連夥伴的嘴巴一起動
+        mouthGroup.className = 'buddy-mouth-group';
+        mouthGroup.removeAttribute('data-mouth-speaking');
+        mouthGroup.dataset.activeMouth = config.mouth || (fromItem ? `mouth_0${fromItem[1]}` : 'mouth_01');
+    }
+    host.replaceChildren(clone);
+    window.setBuddyMouth(host, false);
+};
+
+// 夥伴的嘴巴：閉嘴／張嘴
+window.setBuddyMouth = function(host, open) {
+    const group = host && host.querySelector('.buddy-mouth-group');
+    if (!group) return;
+    const mouth = group.dataset.activeMouth || 'mouth_01';
+    const state = open ? 'open' : 'closed';
+    group.querySelectorAll('.avatar-mouth-img').forEach(img => {
+        img.classList.toggle('is-current', img.dataset.mouth === mouth && img.dataset.state === state);
+    });
+};

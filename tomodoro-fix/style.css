@@ -2333,3 +2333,211 @@ svg { pointer-events: none; }
     visibility: hidden !important;
     animation: none !important;
 }
+/* ============================================================================
+   互動夥伴：多人連線時，朋友的角色放在你的角色左邊，兩個角色互相聊天打氣
+   ============================================================================ */
+/* 夥伴的小角色（複製主角色的圖層結構） */
+.buddy-layered-container { position: relative; width: 100%; height: 100%; }
+.buddy-layered-container > .avatar-mask { filter: brightness(0) invert(1); }
+.buddy-layered-container img { pointer-events: none; }
+.buddy-mask-tint {
+    position: absolute; inset: 0; background-color: #FFFFFF; pointer-events: none;
+    mask-position: center; mask-repeat: no-repeat; mask-size: contain;
+    -webkit-mask-position: center; -webkit-mask-repeat: no-repeat; -webkit-mask-size: contain;
+}
+/* 表情：眨眼、休息、被加油（星星眼）、收到我的加油（愛心） */
+.buddy-avatar.is-blinking .avatar-eye-open,
+.buddy-avatar.is-blinking .buddy-mask-tint[data-category="eyes"],
+.buddy-avatar.is-resting .avatar-eye-open,
+.buddy-avatar.is-resting .buddy-mask-tint[data-category="eyes"],
+.buddy-avatar.is-cheering .avatar-eye-open,
+.buddy-avatar.is-cheering .buddy-mask-tint[data-category="eyes"],
+.buddy-avatar.is-loved .avatar-eye-open,
+.buddy-avatar.is-loved .buddy-mask-tint[data-category="eyes"] { opacity: 0 !important; visibility: hidden !important; }
+.buddy-avatar.is-blinking .avatar-blink-layer { opacity: 1 !important; transition: none !important; }
+.buddy-avatar.is-resting:not(.is-cheering):not(.is-loved) .avatar-rest-eyes-layer { opacity: 1 !important; }
+.buddy-avatar.is-sleeping:not(.is-cheering):not(.is-loved) .avatar-sleep-zzz-layer { opacity: 1 !important; }
+.buddy-avatar.is-cheering .avatar-star-eyes-layer { opacity: 1 !important; visibility: visible !important; }
+.buddy-avatar.is-cheering .avatar-star-layer { visibility: visible !important; animation: starSparkle 1.25s ease-out forwards; }
+.buddy-avatar.is-loved .avatar-pat-eyes-layer,
+.buddy-avatar.is-loved .avatar-blush-layer { opacity: 1 !important; visibility: visible !important; }
+.buddy-avatar.is-loved .avatar-heart-layer { animation: heartFloatUp 1.15s ease-out forwards; }
+.buddy-avatar.is-loved, .buddy-avatar.is-cheering { animation: characterPatBounce 0.68s cubic-bezier(0.22, 1.25, 0.36, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+    .buddy-avatar.is-loved, .buddy-avatar.is-cheering,
+    .buddy-avatar.is-loved .avatar-heart-layer, .buddy-avatar.is-cheering .avatar-star-layer { animation: none !important; }
+}
+
+/* 使用教學收起時，外框是透明的，不要擋住下面（例如讀書夥伴）的點擊 */
+.tutorial-widget { pointer-events: none; }
+.tutorial-widget > * { pointer-events: auto; }
+
+/* 夥伴的嘴巴（和主角色的嘴巴分開控制） */
+.buddy-mouth-group .avatar-mouth-img { opacity: 0; visibility: hidden; }
+.buddy-mouth-group .avatar-mouth-img.is-current { opacity: 1; visibility: visible; }
+
+/* 有夥伴時：兩個角色並排，你的角色在右、夥伴在左 */
+.character-stage.has-partner {
+    width: auto;
+    gap: clamp(14px, 2vw, 28px);
+}
+.partner-stage[hidden] { display: none !important; }
+.partner-stage {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    animation: partnerEnter 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes partnerEnter {
+    from { opacity: 0; transform: translateX(-18px) scale(0.96); }
+    to { opacity: 1; transform: none; }
+}
+.partner-box {
+    position: relative;
+    width: var(--partner-w, 340px);
+    height: var(--partner-h, 320px);
+    padding: 0;
+    border: none;
+    border-radius: 32px;
+    background-color: var(--card-bg-alt);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.2s ease;
+}
+.partner-box:hover { transform: translateY(-3px); }
+.partner-box:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 3px; }
+.partner-avatar.buddy-avatar { position: absolute; inset: 0; width: 100%; height: 100%; }
+.partner-avatar.is-talking { animation: characterPatBounce 0.6s cubic-bezier(0.22, 1.25, 0.36, 1); }
+
+/* 名字＋狀態：疊在夥伴框底部 */
+.partner-tag {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 20px);
+    padding: 4px 6px 4px 12px;
+    border-radius: 50px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 8px rgba(142, 105, 105, 0.12);
+    white-space: nowrap;
+    z-index: 3;
+}
+.partner-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dark); font-size: 13px; font-weight: 700; }
+.partner-status {
+    font-family: 'Nunito', 'Noto Sans TC', sans-serif; font-size: 11px; font-weight: 800;
+    padding: 2px 8px; border-radius: 50px; background: #F1EEEA; color: #8E8A86;
+}
+.partner-stage.status-focusing .partner-status { background: #FDE3D2; color: #C2552F; }
+.partner-stage.status-break .partner-status { background: #E3F3E1; color: #3F7D45; }
+.partner-stage.status-paused .partner-status { background: #FBF0D2; color: #9A7414; }
+.partner-switch-btn {
+    width: 24px; height: 24px; border: none; border-radius: 50%; cursor: pointer;
+    background: var(--primary-bg); color: var(--primary); font-size: 11px;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.partner-switch-btn[hidden] { display: none; }
+.partner-switch-btn:hover { background: var(--primary-light); color: #FFF; }
+.partner-toast {
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+    margin: 0; padding: 4px 12px; border-radius: 50px; background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 2px 8px rgba(142, 105, 105, 0.12); z-index: 4;
+    white-space: nowrap; color: var(--primary); font-size: 12px; font-weight: 700;
+    opacity: 0; transition: opacity 0.25s ease; pointer-events: none;
+}
+.partner-toast.is-visible { opacity: 1; }
+
+/* 夥伴的對話框：在夥伴左邊（尾巴朝右指向夥伴） */
+.partner-bubble.speech-bubble {
+    top: 12px;
+    right: calc(100% + 14px);
+    left: auto;
+    width: 235px;
+    max-width: min(235px, 24vw);
+    transform: translateY(10px);
+}
+.partner-bubble .speech-bubble-svg { transform: scaleX(-1); }
+.partner-bubble.is-visible { transform: translateY(0); }
+.partner-bubble.is-fading-out { transform: translateY(-8px); }
+.partner-speech-name { display: block; font-size: 0.82em; color: var(--primary); }
+
+/* 有夥伴時，你的對話框固定在右邊，兩邊不會打架 */
+#character-stage.has-partner #character-speech-bubble.speech-bubble.side-left {
+    left: calc(100% + 14px);
+    right: auto;
+}
+#character-stage.has-partner #character-speech-bubble.side-left .speech-bubble-svg { transform: none; }
+
+@media (max-width: 1280px) {
+    .partner-bubble.speech-bubble { width: 195px; padding: 14px 20px 20px 22px; right: calc(100% + 10px); }
+}
+
+/* 中版：空間比較窄，兩個對話框改到角色上方 */
+@media (max-width: 1100px) and (min-width: 761px) {
+    .partner-bubble.speech-bubble,
+    #character-stage.has-partner #character-speech-bubble.speech-bubble.side-left,
+    #character-stage.has-partner #character-speech-bubble.speech-bubble.side-right {
+        top: auto;
+        bottom: calc(100% - 26px);
+        width: clamp(170px, 24vw, 220px);
+        max-width: none;
+        min-height: 84px;
+    }
+    .partner-bubble.speech-bubble { right: auto; left: -8px; }
+    #character-stage.has-partner #character-speech-bubble.speech-bubble.side-left,
+    #character-stage.has-partner #character-speech-bubble.speech-bubble.side-right { left: auto; right: -8px; }
+    #character-stage.has-partner #character-speech-bubble .speech-bubble-svg { transform: scaleX(-1); }
+    .partner-bubble .speech-bubble-svg { transform: none; }
+    #page-timer.active:has(.character-stage.has-partner) { padding-top: 120px; }
+}
+
+/* 手機版：對話框在畫面上方；夥伴說話時蓋在你的對話框上面 */
+@media (max-width: 760px) {
+    .character-stage.has-partner { gap: 12px; }
+    .partner-box { border-radius: 24px; }
+    .partner-tag {
+        position: static; transform: none; margin-top: 6px; max-width: 100%;
+        padding: 3px 4px 3px 8px; gap: 4px; box-shadow: none; background: transparent;
+    }
+    .partner-toast { top: 6px; font-size: 11px; padding: 3px 8px; white-space: normal; width: max-content; max-width: 100%; text-align: center; }
+    .partner-name { font-size: 11px; }
+    .partner-status { font-size: 10px; padding: 1px 6px; }
+    .partner-switch-btn { width: 20px; height: 20px; font-size: 10px; }
+    .partner-bubble.speech-bubble {
+        position: fixed;
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        left: 50%;
+        right: auto;
+        width: calc(100vw - 172px);
+        max-width: 280px;
+        min-height: 62px;
+        padding: 10px 16px 12px;
+        transform: translateX(-50%) translateY(6px);
+        z-index: 945;
+    }
+    .partner-bubble.speech-bubble.is-visible { transform: translateX(-50%) translateY(0); }
+    .partner-bubble.speech-bubble.is-fading-out { transform: translateX(-50%) translateY(-6px); }
+    .partner-bubble .speech-svg-tail { display: none; }
+    .partner-bubble .speech-bubble-text { font-size: 13px; line-height: 1.4; }
+    body.partner-speaking #character-speech-bubble { opacity: 0 !important; }
+}
+
+/* 多人連線：成員卡片上的「選為互動夥伴」 */
+.member-partner-btn {
+    margin-top: 6px; padding: 5px 12px; border-radius: 50px; cursor: pointer;
+    border: 1.5px solid var(--primary-light); background: transparent; color: var(--primary);
+    font-family: inherit; font-size: 12px; font-weight: 700; transition: background-color 0.2s, color 0.2s;
+}
+.member-partner-btn:hover { background: var(--primary-bg); }
+.member-partner-btn.is-chosen { background: var(--primary); border-color: var(--primary); color: #FFF; }
+@media (prefers-reduced-motion: reduce) {
+    .partner-stage, .partner-avatar.is-talking { animation: none !important; }
+}

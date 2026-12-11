@@ -130,6 +130,28 @@
 
                 <!-- 1. 角色紙娃框 + 左右兩側隨機對話框舞台 -->
                 <div class="character-stage" id="character-stage">
+                    <!-- 互動夥伴：多人連線中，一位正在專注的朋友的角色（點一下幫他加油） -->
+                    <div id="partner-stage" class="partner-stage" hidden>
+                        <div id="partner-speech-bubble" class="speech-bubble partner-bubble" role="status" aria-live="polite">
+                            <svg class="speech-bubble-svg" viewBox="0 0 260 116" preserveAspectRatio="none" aria-hidden="true">
+                                <path class="speech-svg-box" d="M 22,14 C 78,9 175,8 224,13 C 246,16 250,33 249,54 C 248,76 244,87 222,89 C 164,93 84,94 34,90 C 16,88 12,73 12,52 C 12,31 13,16 22,14 Z" />
+                                <path class="speech-svg-tail" d="M 48,91 C 39,99 28,104 16,106" />
+                            </svg>
+                            <p class="speech-bubble-text"><span id="partner-speech-name" class="partner-speech-name"></span><span id="partner-speech-text"></span></p>
+                        </div>
+                        <button id="partner-box" class="partner-box" type="button">
+                            <span id="partner-avatar" class="partner-avatar buddy-avatar"></span>
+                        </button>
+                        <div class="partner-tag">
+                            <span id="partner-name" class="partner-name"></span>
+                            <span id="partner-status" class="partner-status"></span>
+                            <button id="partner-switch-btn" class="partner-switch-btn" type="button" title="換一位夥伴" aria-label="換一位夥伴" hidden>
+                                <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <p id="partner-toast" class="partner-toast" role="status" aria-live="polite"></p>
+                    </div>
+
                     <div id="avatar-svg-container" class="avatar-box">
                         <div class="avatar-breathe-layer">
                             <div class="avatar-motion-layer" id="avatar-motion-layer">
@@ -162,18 +184,18 @@
 <div class="avatar-mouth-group" data-active-mouth="mouth_01" data-mouth-speaking="false" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 13;">
     <!-- 款式 01 -->
     <img src="images/avatar/mouth_01.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_01" data-state="closed" alt="mouth 01 closed" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
-    <img src="images/avatar/mouth_01_open.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_01" data-state="open" alt="mouth 01 open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
+    <img src="images/avatar/mouth_01_open.PNG" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_01" data-state="open" alt="mouth 01 open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
 
     <!-- 款式 02 -->
     <img src="images/avatar/mouth_02.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_02" data-state="closed" alt="mouth 02 closed" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
-    <img src="images/avatar/mouth_02_open.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_02" data-state="open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;" alt="mouth 02 open">
+    <img src="images/avatar/mouth_02_open.PNG" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_02" data-state="open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;" alt="mouth 02 open">
 
     <!-- 款式 03 -->
     <img src="images/avatar/mouth_03.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_03" data-state="closed" alt="mouth 03 closed" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
-    <img src="images/avatar/mouth_03_open.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_03" data-state="open" alt="mouth 03 open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
+    <img src="images/avatar/mouth_03_open.PNG" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_03" data-state="open" alt="mouth 03 open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
 
     <!-- 款式 04 -->
-    <img src="images/avatar/mouth_04.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_04" data-state="closed" alt="mouth 04 closed" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
+    <img src="images/avatar/mouth_04.PNG" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_04" data-state="closed" alt="mouth 04 closed" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
     <img src="images/avatar/mouth_04_open.png" class="avatar-layer avatar-line avatar-mouth-img" data-mouth="mouth_04" data-state="open" alt="mouth 04 open" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
 </div>                                    <img src="images/avatar/blush.png" class="avatar-layer avatar-blush-layer" alt="blush" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 13;">
 
@@ -201,13 +223,13 @@
                                     <img src="images/avatar/heart.png" class="avatar-layer avatar-heart-layer" alt="pat heart" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 30;">
 
                                     <!-- 大笑效果線 / 星星效果 / 星星眼 / 摸太多次困擾組 -->
-                                <img src="images/avatar/star_eyes.png" class="avatar-layer avatar-line avatar-star-eyes-layer" alt="star eyes" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 14;">
-                                <img src="images/avatar/overpat_eyes.png" class="avatar-layer avatar-line avatar-overpat-eyes-layer" alt="overpat eyes" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 15;">
-                                <img src="images/avatar/overpat_mouth.png" class="avatar-layer avatar-line avatar-overpat-mouth-layer" alt="overpat mouth" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 16;">
+                                <img src="images/avatar/star_eyes.PNG" class="avatar-layer avatar-line avatar-star-eyes-layer" alt="star eyes" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 14;">
+                                <img src="images/avatar/overpat_eyes.PNG" class="avatar-layer avatar-line avatar-overpat-eyes-layer" alt="overpat eyes" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 15;">
+                                <img src="images/avatar/overpat_mouth.PNG" class="avatar-layer avatar-line avatar-overpat-mouth-layer" alt="overpat mouth" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 16;">
 
-                                <img src="images/avatar/www.png" class="avatar-layer avatar-www-layer" alt="laugh lines www" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 28;">
-                                <img src="images/avatar/star.png" class="avatar-layer avatar-star-layer" alt="star effect" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 29;">
-                                <img src="images/avatar/overpat_effect.png" class="avatar-layer avatar-overpat-effect-layer" alt="overpat effect" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 31;">
+                                <img src="images/avatar/www.PNG" class="avatar-layer avatar-www-layer" alt="laugh lines www" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 28;">
+                                <img src="images/avatar/star.PNG" class="avatar-layer avatar-star-layer" alt="star effect" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 29;">
+                                <img src="images/avatar/overpat_effect.PNG" class="avatar-layer avatar-overpat-effect-layer" alt="overpat effect" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 31;">
                                 </div>
                             </div>
                         </div>
@@ -616,4 +638,4 @@
     <script type="module" src="timersync.js"></script>
     <audio id="alarm-audio" src="running-out-of-time.mp3" preload="auto"></audio>
 </body>
-</html>
+</html>

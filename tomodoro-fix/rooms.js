@@ -109,7 +109,9 @@ function myProfile() {
     const profile = window.tomodoroProfile || {};
     return {
         nickname: profile.nickname || (currentUser && currentUser.displayName) || "Tomodoro 使用者",
-        photo: profile.photo || (currentUser && currentUser.photoURL) || ""
+        photo: profile.photo || (currentUser && currentUser.photoURL) || "",
+        // 角色穿搭（讓朋友在專注計時頁看到你的角色）
+        avatar: window.getAvatarConfig ? window.getAvatarConfig() : null
     };
 }
 
@@ -173,6 +175,7 @@ function schedulePush() {
 
 window.addEventListener("tomodoro:timer", () => schedulePush());
 window.addEventListener("tomodoro:user", () => schedulePush());
+window.addEventListener("tomodoro:avatar", () => schedulePush());
 window.addEventListener("pagehide", () => {
     if (currentUser && Object.keys(myRooms).length) pushMyStatus("offline");
 });
@@ -194,6 +197,7 @@ onAuthStateChanged(auth, async (user) => {
 
     if (!user) {
         myRooms = {};
+        stopCompanion();
         if (pendingInviteCode) goToPage("page-rooms");
         return;
     }
@@ -206,6 +210,7 @@ onAuthStateChanged(auth, async (user) => {
         myRooms = {};
     }
     renderRoomList();
+    startCompanion();
     pushMyStatus();
     heartbeatTimer = setInterval(() => pushMyStatus(), HEARTBEAT_EVERY);
 
@@ -255,6 +260,7 @@ async function rememberRoom(roomId, name) {
     myRooms[roomId] = { name, joinedAt: Date.now() };
     await setDoc(doc(db, "users", currentUser.uid), { rooms: { [roomId]: myRooms[roomId] } }, { merge: true });
     renderRoomList();
+    setCompanionRoom(roomId);
 }
 
 // 建立讀書室
@@ -332,6 +338,7 @@ $("room-join-form").addEventListener("submit", async (e) => {
 async function openRoom(roomId) {
     closeRoom();
     currentRoomId = roomId;
+    setCompanionRoom(roomId);   // 最後打開的讀書室，就是專注計時頁顯示的夥伴
     $("rooms-lobby").hidden = true;
     $("room-view").hidden = false;
     $("room-name").textContent = (myRooms[roomId] && myRooms[roomId].name) || "讀書室";
@@ -428,6 +435,7 @@ $("room-leave-btn").addEventListener("click", async () => {
         await deleteDoc(doc(db, "rooms", roomId, "members", currentUser.uid));
         await updateDoc(doc(db, "users", currentUser.uid), { [`rooms.${roomId}`]: deleteField() });
         delete myRooms[roomId];
+        if (companionRoomId === roomId) startCompanion();
         backToLobby();
         showMessage("已離開讀書室。");
     } catch (error) {
@@ -587,6 +595,528 @@ function renderMembers() {
         today.textContent = `今日 ${formatHoursMinutes(member.live.today)}`;
 
         card.append(avatar, name, badge, clock, task, today);
+
+        // 選擇要在專注計時頁互動的夥伴
+        if (!card.classList.contains("is-me")) {
+            const chosen = isChosenPartner(currentRoomId, member.uid);
+            const pickBtn = document.createElement("button");
+            pickBtn.type = "button";
+            pickBtn.className = "member-partner-btn" + (chosen ? " is-chosen" : "");
+            pickBtn.textContent = chosen ? "✓ 互動夥伴" : "選為互動夥伴";
+            pickBtn.title = chosen
+                ? "再按一次取消，改成隨機挑一位正在專注的朋友"
+                : "他專注時，他的角色會出現在你的專注計時頁，和你的角色互動";
+            pickBtn.addEventListener("click", () => {
+                setChosenPartner(currentRoomId, chosen ? null : member.uid);
+            });
+            card.appendChild(pickBtn);
+        }
         container.appendChild(card);
     });
 }
+
+
+// ==========================================
+// 互動夥伴：在「專注計時」頁，把一位正在專注的朋友角色放在你的角色旁邊
+// - 只顯示「一位」，而且只顯示正在專注（或專注中的休息、暫停）的朋友
+// - 在「多人連線」的讀書室裡可以選要和誰互動；沒選就隨機挑一位正在專注的
+// - 兩個角色會依照雙方狀態聊天，互相鼓勵、督促對方專注
+// ==========================================
+const COMPANION_KEY = "tomodoro_companion_room";
+const PARTNER_KEY = "tomodoro_partner";          // 使用者選的互動夥伴 {roomId, uid}
+const CHEER_COOLDOWN = 30 * 1000;                // 對同一個朋友，30 秒只能加油一次
+const LINE_GAP = 3400;                           // 一來一往對話，每句間隔
+const PARTNER_ACTIVE = ["focusing", "break", "paused"];
+
+let companionRoomId = null;
+let companionMembers = [];
+let unsubscribeCompanion = null;
+let companionTick = null;
+let companionFirstSnapshot = true;
+let seenCheers = {};             // uid → 已處理過的加油 id
+let lastCheerSentAt = {};        // uid → 我上次幫他加油的時間
+
+let partnerUid = null;           // 目前畫面上的夥伴
+let randomPartnerUid = null;     // 沒有指定時，隨機挑到的夥伴
+let partnerAvatarKey = "";
+let partnerLastStatus = null;
+let myLastStatus = null;
+let nextAmbientAt = 0;
+let lastDialogueAt = 0;
+let dialogueTimers = [];
+
+const partnerStage = $("partner-stage");
+const characterStage = $("character-stage");
+const partnerBox = $("partner-box");
+const partnerAvatar = $("partner-avatar");
+const partnerNameEl = $("partner-name");
+const partnerStatusEl = $("partner-status");
+const partnerSwitchBtn = $("partner-switch-btn");
+const partnerToast = $("partner-toast");
+const partnerBubble = $("partner-speech-bubble");
+const partnerSpeechName = $("partner-speech-name");
+const partnerSpeechText = $("partner-speech-text");
+
+// ---------- 選擇夥伴 ----------
+function getChosenPartner() {
+    try { return JSON.parse(localStorage.getItem(PARTNER_KEY)) || null; } catch (error) { return null; }
+}
+
+function setChosenPartner(roomId, uid) {
+    if (uid) localStorage.setItem(PARTNER_KEY, JSON.stringify({ roomId, uid }));
+    else localStorage.removeItem(PARTNER_KEY);
+    if (roomId) setCompanionRoom(roomId);
+    renderPartner();
+    if (currentRoomId) renderMembers();
+}
+
+function isChosenPartner(roomId, uid) {
+    const chosen = getChosenPartner();
+    return !!chosen && chosen.roomId === roomId && chosen.uid === uid;
+}
+
+// ---------- 監聽讀書室 ----------
+function startCompanion() {
+    const ids = Object.keys(myRooms);
+    if (!currentUser || ids.length === 0) {
+        subscribeCompanion(null);
+        return;
+    }
+    const chosen = getChosenPartner();
+    const saved = localStorage.getItem(COMPANION_KEY);
+    const latest = ids.sort((a, b) => (myRooms[b].joinedAt || 0) - (myRooms[a].joinedAt || 0))[0];
+    const roomId = (chosen && myRooms[chosen.roomId] && chosen.roomId) || (saved && myRooms[saved] && saved) || latest;
+    subscribeCompanion(roomId);
+}
+
+function stopCompanion() {
+    subscribeCompanion(null);
+}
+
+function setCompanionRoom(roomId) {
+    if (!roomId || roomId === companionRoomId) return;
+    localStorage.setItem(COMPANION_KEY, roomId);
+    subscribeCompanion(roomId);
+}
+
+function subscribeCompanion(roomId) {
+    if (unsubscribeCompanion) unsubscribeCompanion();
+    unsubscribeCompanion = null;
+    clearInterval(companionTick);
+    companionTick = null;
+    companionRoomId = roomId;
+    companionMembers = [];
+    companionFirstSnapshot = true;
+    randomPartnerUid = null;
+    setPartner(null);
+    if (!roomId) return;
+
+    unsubscribeCompanion = onSnapshot(
+        collection(db, "rooms", roomId, "members"),
+        (snap) => {
+            companionMembers = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+            updateServerOffsetFrom(companionMembers);
+            handleCheers();
+            renderPartner();
+            companionFirstSnapshot = false;
+        },
+        (error) => {
+            console.warn("無法讀取讀書夥伴", error);
+            subscribeCompanion(null);
+        }
+    );
+    companionTick = setInterval(renderPartner, 1000);
+}
+
+function updateServerOffsetFrom(list) {
+    const me = currentUser && list.find((m) => m.uid === currentUser.uid);
+    const entry = me && me.devices && me.devices[DEVICE_ID];
+    const server = entry && toMillis(entry.lastSeen);
+    if (server && entry.statusUpdatedAt) serverOffset = server - entry.statusUpdatedAt;
+}
+
+function myTimerStatus() {
+    return window.getTimerState ? window.getTimerState().status : "idle";
+}
+
+function liveOthers() {
+    const serverNow = Date.now() + serverOffset;
+    return companionMembers
+        .filter((m) => currentUser && m.uid !== currentUser.uid)
+        .map((m) => ({ ...m, live: getLiveInfo(m, serverNow) }));
+}
+
+// 決定要和誰互動：指定的夥伴（有在專注）> 原本隨機到的 > 隨機挑一位正在專注的
+function pickPartner(others) {
+    const active = others.filter((m) => PARTNER_ACTIVE.includes(m.live.status));
+    const chosen = getChosenPartner();
+    if (chosen && chosen.roomId === companionRoomId) {
+        const found = active.find((m) => m.uid === chosen.uid);
+        if (found) return found;
+    }
+    const kept = active.find((m) => m.uid === randomPartnerUid);
+    if (kept) return kept;
+    const focusing = active.filter((m) => m.live.status === "focusing");
+    const pool = focusing.length ? focusing : active;
+    const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+    randomPartnerUid = picked ? picked.uid : null;
+    return picked;
+}
+
+// ---------- 說話 ----------
+function myName() {
+    return myProfile().nickname;
+}
+
+function fill(text, partner) {
+    return text.replaceAll("{me}", myName()).replaceAll("{p}", (partner && partner.nickname) || "夥伴");
+}
+
+function meSay(text) {
+    if (window.TomodoroSpeech && window.TomodoroSpeech.show) window.TomodoroSpeech.show(text);
+}
+
+let partnerTalkTimer = null;
+let partnerHideTimer = null;
+function partnerSay(text) {
+    if (!partnerBubble || !partnerUid) return;
+    clearTimeout(partnerHideTimer);
+    clearInterval(partnerTalkTimer);
+    const member = companionMembers.find((m) => m.uid === partnerUid);
+    partnerSpeechName.textContent = `${(member && member.nickname) || "夥伴"}：`;
+    partnerSpeechText.textContent = text;
+    partnerBubble.classList.remove("is-visible", "is-fading-out");
+    void partnerBubble.offsetWidth;
+    partnerBubble.classList.add("is-visible");
+    document.body.classList.add("partner-speaking");
+
+    // 嘴巴一開一合＋小跳一下
+    const length = text.replace(/\s/g, "").length;
+    const talkMs = Math.min(4200, Math.max(900, length * 130));
+    let open = false;
+    const startedAt = Date.now();
+    partnerTalkTimer = setInterval(() => {
+        open = !open && Date.now() - startedAt < talkMs;
+        if (window.setBuddyMouth) window.setBuddyMouth(partnerAvatar, open);
+        if (Date.now() - startedAt >= talkMs) {
+            clearInterval(partnerTalkTimer);
+            if (window.setBuddyMouth) window.setBuddyMouth(partnerAvatar, false);
+        }
+    }, 145);
+    flashPartner("is-talking", 700);
+
+    partnerHideTimer = setTimeout(() => {
+        partnerBubble.classList.remove("is-visible");
+        partnerBubble.classList.add("is-fading-out");
+        document.body.classList.remove("partner-speaking");
+        partnerHideTimer = setTimeout(() => partnerBubble.classList.remove("is-fading-out"), 1200);
+    }, Math.max(3800, length * 190));
+}
+
+function hidePartnerBubble() {
+    clearTimeout(partnerHideTimer);
+    clearInterval(partnerTalkTimer);
+    if (partnerBubble) partnerBubble.classList.remove("is-visible", "is-fading-out");
+    document.body.classList.remove("partner-speaking");
+}
+
+// 一段對話：[["p" 或 "me", 句子], ...]，一句一句輪流講
+function playDialogue(lines, partner) {
+    dialogueTimers.forEach(clearTimeout);
+    dialogueTimers = [];
+    lastDialogueAt = Date.now();
+    lines.forEach(([who, text], index) => {
+        dialogueTimers.push(setTimeout(() => {
+            if (!partnerUid) return;
+            const line = fill(text, partner);
+            if (who === "p") partnerSay(line);
+            else meSay(line);
+        }, index * LINE_GAP));
+    });
+}
+
+function pick(list) {
+    return list[Math.floor(Math.random() * list.length)];
+}
+
+// ---------- 對話台詞 ----------
+// p = 夥伴，me = 你的角色。{me}、{p} 會換成雙方暱稱
+const DIALOGUES = {
+    hello: [
+        [["p", "嗨 {me}！今天也一起專注吧！"], ["me", "好呀 {p}，請多指教～"]],
+        [["p", "{me} 你來啦！我們一起種番茄 🍅"], ["me", "走吧！今天也要收成滿滿！"]]
+    ],
+    // 兩個人都在專注：很少講話，只小聲互相打氣
+    bothFocus: [
+        [["me", "{p}，還撐得住嗎？"], ["p", "可以！我們一起撐過這顆番茄！"]],
+        [["p", "（小聲）{me}，加油喔…"], ["me", "（小聲）你也是！"]],
+        [["me", "有你在旁邊，比較不想滑手機了"], ["p", "我也是！我們互相盯著～"]],
+        [["p", "專心的你很帥氣喔 ✨"], ["me", "嘿嘿，你也是！繼續衝！"]]
+    ],
+    // 夥伴在專注、你還沒開始：夥伴督促你
+    nudge: [
+        [["p", "{me}～我已經開始囉，你也快按開始！"], ["me", "好啦好啦，馬上來！"]],
+        [["p", "一個人專注好孤單…{me} 來陪我嘛"], ["me", "等我一下，我準備好就開始！"]],
+        [["p", "現在開始的話，我們可以一起休息喔！"], ["me", "聽起來不錯，衝了！"]],
+        [["p", "{me}，不要再拖了啦 😤"], ["me", "被抓到了…我現在就開始！"]]
+    ],
+    // 你在專注、夥伴在休息
+    partnerBreak: [
+        [["p", "我先休息一下，{me} 繼續加油！"], ["me", "收到！等等換我休息～"]],
+        [["p", "喝口水回來了嗎？我還在休息～"], ["me", "我還在專注，等等再聊！"]]
+    ],
+    // 你在休息、夥伴在專注
+    meBreak: [
+        [["me", "我休息一下，{p} 要專心喔！"], ["p", "好～休息完要回來陪我喔！"]],
+        [["p", "{me} 休息夠了嗎？我在等你喔～"], ["me", "再一下下，馬上回去！"]]
+    ],
+    // 兩個人都在休息
+    bothBreak: [
+        [["p", "剛剛那顆番茄好累喔～"], ["me", "對啊，喝口水伸個懶腰吧"]],
+        [["me", "休息時間！{p} 要不要動一動？"], ["p", "好！休息完再一起衝！"]],
+        [["p", "我們今天好認真耶 🍅"], ["me", "繼續保持！下一顆也一起！"]]
+    ],
+    // 夥伴暫停了
+    partnerPaused: [
+        [["me", "{p}，你暫停了嗎？快回來～"], ["p", "抱歉抱歉，馬上繼續！"]]
+    ],
+    partnerStart: [
+        [["p", "我開始專注了！{me} 要一起嗎？"], ["me", "好，我也來！"]]
+    ],
+    welcome: [
+        [["p", "{me} 也開始了！我們一起加油！"], ["me", "嗯！一起專注！"]]
+    ],
+    partnerDone: [
+        [["me", "{p} 完成一顆番茄了，好厲害！🍅"], ["p", "嘿嘿，下一顆也一起！"]]
+    ],
+    meDone: [
+        [["p", "{me} 辛苦了！完成一顆番茄 🍅"], ["me", "謝謝！你也加油！"]]
+    ],
+    cheerSent: [
+        [["p", "謝謝 {me} 的加油！我會努力的！"]],
+        [["p", "收到你的加油了 ✨ 一起撐下去！"]]
+    ],
+    cheerReceived: [
+        [["p", "{me} 加油！我陪你！"], ["me", "謝謝 {p}！我們一起努力 ✨"]],
+        [["p", "我在幫你加油喔，{me} 可以的！"], ["me", "有你在，我不會放棄的！"]]
+    ]
+};
+
+// 依雙方狀態，決定平常多久聊一次（毫秒）、聊什麼
+function ambientPlan(me, partner) {
+    const minutes = (n) => n * 60 * 1000;
+    if (partner === "paused") return ["partnerPaused", minutes(2)];
+    if (me === "focusing" && partner === "focusing") return ["bothFocus", minutes(6)];
+    if (me === "focusing" && partner === "break") return ["partnerBreak", minutes(4)];
+    if (me === "break" && partner === "focusing") return ["meBreak", minutes(1.5)];
+    if (me === "break" && partner === "break") return ["bothBreak", 45 * 1000];
+    if (partner === "focusing") return ["nudge", 50 * 1000];   // 我還沒開始，被督促
+    return ["bothBreak", minutes(1)];
+}
+
+function scheduleAmbient(me, partner, factor = 1) {
+    const [, gap] = ambientPlan(me, partner);
+    nextAmbientAt = Date.now() + gap * factor * (0.8 + Math.random() * 0.5);
+}
+
+// 雙方狀態改變時的事件對話
+function partnerEvent(type, partner) {
+    // 我在專注時，事件對話最多 20 秒一次，避免打擾
+    if (myTimerStatus() === "focusing" && Date.now() - lastDialogueAt < 20 * 1000) return;
+    playDialogue(pick(DIALOGUES[type]), partner);
+}
+
+function updateConversation(partner) {
+    const me = myTimerStatus();
+    const status = partner.live.status;
+    const now = Date.now();
+
+    if (partnerLastStatus && partnerLastStatus !== status) {
+        if (status === "focusing" && partnerLastStatus !== "paused") {
+            partnerEvent(me === "focusing" ? "welcome" : "partnerStart", partner);
+            scheduleAmbient(me, status);
+        } else if (partnerLastStatus === "focusing" && status === "break") {
+            partnerEvent("partnerDone", partner);
+            flashPartner("is-cheering", 1500);
+            scheduleAmbient(me, status);
+        }
+    }
+    if (myLastStatus && myLastStatus !== me) {
+        if (me === "focusing" && myLastStatus !== "paused" && status === "focusing") {
+            partnerEvent("welcome", partner);
+            scheduleAmbient(me, status);
+        } else if (myLastStatus === "focusing" && me === "break") {
+            partnerEvent("meDone", partner);
+            scheduleAmbient(me, status);
+        }
+    }
+    partnerLastStatus = status;
+    myLastStatus = me;
+
+    if (now >= nextAmbientAt) {
+        const [type] = ambientPlan(me, status);
+        playDialogue(pick(DIALOGUES[type]), partner);
+        scheduleAmbient(me, status);
+    }
+}
+
+// ---------- 夥伴角色 ----------
+function flashPartner(className, duration = 1500) {
+    if (!partnerAvatar) return;
+    partnerAvatar.classList.remove(className);
+    void partnerAvatar.offsetWidth;
+    partnerAvatar.classList.add(className);
+    setTimeout(() => partnerAvatar.classList.remove(className), duration);
+}
+
+function partnerNotice(text) {
+    if (!partnerToast) return;
+    partnerToast.textContent = text;
+    partnerToast.classList.add("is-visible");
+    clearTimeout(partnerNotice.timer);
+    partnerNotice.timer = setTimeout(() => partnerToast.classList.remove("is-visible"), 2600);
+}
+
+// 夥伴框跟主角色框一樣大
+function syncPartnerSize() {
+    const own = $("avatar-svg-container");
+    if (!own || !characterStage) return;
+    const rect = own.getBoundingClientRect();
+    if (!rect.width) return;
+    characterStage.style.setProperty("--partner-w", `${rect.width}px`);
+    characterStage.style.setProperty("--partner-h", `${rect.height}px`);
+}
+if (window.ResizeObserver && $("avatar-svg-container")) {
+    new ResizeObserver(syncPartnerSize).observe($("avatar-svg-container"));
+}
+
+function setPartner(member) {
+    const uid = member ? member.uid : null;
+    if (uid === partnerUid) return;
+    partnerUid = uid;
+    partnerAvatarKey = "";
+    partnerLastStatus = null;
+    myLastStatus = null;
+    dialogueTimers.forEach(clearTimeout);
+    dialogueTimers = [];
+    hidePartnerBubble();
+    if (!partnerStage) return;
+    partnerStage.hidden = !uid;
+    if (characterStage) characterStage.classList.toggle("has-partner", !!uid);
+    if (!uid) {
+        if (partnerAvatar) partnerAvatar.replaceChildren();
+        return;
+    }
+    syncPartnerSize();
+    // 新夥伴出現：先打招呼，之後再依狀態聊天
+    nextAmbientAt = Date.now() + 60 * 1000;
+    if (!companionFirstSnapshot || myTimerStatus() !== "focusing") {
+        setTimeout(() => { if (partnerUid === uid) playDialogue(pick(DIALOGUES.hello), member); }, 800);
+    }
+}
+
+function renderPartner() {
+    if (!partnerStage) return;
+    if (!currentUser || !companionRoomId) {
+        setPartner(null);
+        return;
+    }
+    const others = liveOthers();
+    const partner = pickPartner(others);
+    setPartner(partner);
+    if (!partner) return;
+
+    const avatarKey = JSON.stringify(partner.avatar || {});
+    if (partnerAvatarKey !== avatarKey && window.renderBuddyAvatar) {
+        window.renderBuddyAvatar(partnerAvatar, partner.avatar || {});
+        partnerAvatarKey = avatarKey;
+    }
+    const status = partner.live.status;
+    partnerStage.className = `partner-stage status-${status}`;
+    partnerAvatar.classList.toggle("is-resting", status === "break");
+    const name = partner.nickname || "朋友";
+    partnerNameEl.textContent = name;
+    const statusText = STATUS_TEXT[status] || "閒置";
+    partnerStatusEl.textContent = partner.live.clock ? `${statusText} ${partner.live.clock}` : statusText;
+    partnerBox.title = `點一下幫 ${name} 加油`;
+    partnerBox.setAttribute("aria-label", `${name}，${statusText}。點一下幫他加油`);
+
+    const activeCount = others.filter((m) => PARTNER_ACTIVE.includes(m.live.status)).length;
+    partnerSwitchBtn.hidden = activeCount < 2;
+
+    updateConversation(partner);
+}
+
+// 換一位：輪到下一位正在專注的朋友（並記成指定夥伴）
+if (partnerSwitchBtn) {
+    partnerSwitchBtn.addEventListener("click", () => {
+        const active = liveOthers().filter((m) => PARTNER_ACTIVE.includes(m.live.status))
+            .sort((a, b) => (STATUS_ORDER[a.live.status] - STATUS_ORDER[b.live.status]) || a.uid.localeCompare(b.uid));
+        if (active.length < 2) return;
+        const index = active.findIndex((m) => m.uid === partnerUid);
+        const next = active[(index + 1) % active.length];
+        setChosenPartner(companionRoomId, next.uid);
+        partnerNotice(`換成和 ${next.nickname || "朋友"} 一起專注`);
+    });
+}
+
+// ---------- 加油 ----------
+async function sendCheer(member) {
+    if (!currentUser || !companionRoomId) return;
+    const now = Date.now();
+    const wait = CHEER_COOLDOWN - (now - (lastCheerSentAt[member.uid] || 0));
+    if (wait > 0) {
+        partnerNotice(`${Math.ceil(wait / 1000)} 秒後才能再幫 ${member.nickname || "朋友"} 加油`);
+        flashPartner("is-loved", 1300);
+        return;
+    }
+    lastCheerSentAt[member.uid] = now;
+    flashPartner("is-loved", 1300);
+    partnerNotice(`已幫 ${member.nickname || "朋友"} 加油！`);
+    playDialogue(pick(DIALOGUES.cheerSent), member);
+    try {
+        await setDoc(doc(db, "rooms", companionRoomId, "members", currentUser.uid), {
+            cheer: { to: member.uid, id: Math.random().toString(36).slice(2, 10), at: serverTimestamp() }
+        }, { merge: true });
+    } catch (error) {
+        console.warn("加油送出失敗", error);
+        partnerNotice("加油沒有送出去，稍後再試一次");
+        lastCheerSentAt[member.uid] = 0;
+    }
+}
+
+if (partnerBox) {
+    partnerBox.addEventListener("click", () => {
+        const member = companionMembers.find((m) => m.uid === partnerUid);
+        if (member) sendCheer(member);
+    });
+}
+
+// 朋友幫我加油了？
+function handleCheers() {
+    if (!currentUser) return;
+    const serverNow = Date.now() + serverOffset;
+    companionMembers.forEach((m) => {
+        if (m.uid === currentUser.uid || !m.cheer || m.cheer.to !== currentUser.uid) return;
+        if (seenCheers[m.uid] === m.cheer.id) return;
+        seenCheers[m.uid] = m.cheer.id;
+        const sentAt = toMillis(m.cheer.at);
+        if (companionFirstSnapshot || (sentAt && serverNow - sentAt > 60 * 1000)) return; // 很久以前的加油不用再演一次
+        if (window.triggerStarLaugh) window.triggerStarLaugh();
+        if (m.uid === partnerUid) {
+            // 旁邊的夥伴直接對你喊加油
+            flashPartner("is-cheering", 1500);
+            playDialogue(pick(DIALOGUES.cheerReceived), m);
+        } else {
+            meSay(`${m.nickname || "朋友"} 幫你加油了！一起努力吧 ✨`);
+        }
+    });
+}
+
+// 夥伴偶爾眨眼，看起來比較有生命感
+setInterval(() => {
+    if (!partnerUid || !partnerAvatar || document.hidden) return;
+    if (partnerAvatar.classList.contains("is-resting") || Math.random() < 0.4) return;
+    partnerAvatar.classList.add("is-blinking");
+    setTimeout(() => partnerAvatar.classList.remove("is-blinking"), 150);
+}, 2200);
