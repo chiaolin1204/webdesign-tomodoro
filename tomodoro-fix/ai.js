@@ -5,7 +5,7 @@
 // - 使用新版 Firebase（12.14.0）建立一個獨立的連線，不影響網站其他功能
 // ==========================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check.js";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check.js";
 import { getAI, getGenerativeModel, GoogleAIBackend } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-ai.js";
 
 // ===== 要自己填的設定 =====
@@ -82,10 +82,16 @@ function setup() {
     // 本機測試（Live Server）用 debug token；正式網站用 reCAPTCHA 驗證
     const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
     if (isLocal) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    initializeAppCheck(app, {
+    const appCheck = initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
         isTokenAutoRefreshEnabled: true
     });
+
+    // 網頁一打開就先在背景完成驗證，使用者第一次問問題時就不用等
+    const checkStart = performance.now();
+    getToken(appCheck, false)
+        .then(() => console.info(`[Tomodoro AI] App Check 驗證成功（${Math.round(performance.now() - checkStart)} 毫秒）`))
+        .catch((error) => console.warn("[Tomodoro AI] App Check 驗證失敗", error));
 
     const ai = getAI(app, { backend: new GoogleAIBackend() });
     const model = getGenerativeModel(ai, {
@@ -106,8 +112,10 @@ function setup() {
         while (recent.length && recent[0].role !== "user") recent.shift(); // 紀錄必須從使用者開始
 
         const chat = model.startChat({ history: recent });
-        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000));
+        const started = performance.now();
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout（超過 30 秒）")), 30000));
         const result = await Promise.race([chat.sendMessage(`${message}\n${describeContext(context)}`), timeout]);
+        console.info(`[Tomodoro AI] 回覆花了 ${Math.round(performance.now() - started)} 毫秒`);
         return result.response.text().trim();
     };
     console.info("[Tomodoro AI] 已接上 Gemini：", MODEL_NAME);
