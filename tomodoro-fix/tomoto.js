@@ -1180,6 +1180,7 @@ const shopItemsData = [
     { id: 'eye_1', category: 'eyes', name: '眼睛 01', mask: 'images/avatar/eye01_mask.png', line: 'images/avatar/eye01_line.png' },
     { id: 'eye_2', category: 'eyes', name: '眼睛 02', mask: 'images/avatar/eye02_mask.png', line: 'images/avatar/eye02_line.png' },
     { id: 'eye_3', category: 'eyes', name: '眼睛 03', mask: 'images/avatar/eye03_mask.png', line: 'images/avatar/eye03_line.png' },
+    { id: 'eye_4', category: 'eyes', name: '眼睛 04', mask: 'images/avatar/eye04.png', line: 'images/avatar/eye04.png' },
 
     // --- 嘴巴 (mouth) ---
     { id: 'mouth_1', category: 'mouth', name: '嘴巴 01', mask: 'images/avatar/mouth_01.png', line: 'images/avatar/mouth_01.png' },
@@ -1224,6 +1225,9 @@ const shopItemsData = [
     { id: 'cl_1', category: 'clothes', name: '衣服 01', mask: 'images/avatar/clothes_base_01.png', line: 'images/avatar/clothes_base_01.png' },
     { id: 'cl_2', category: 'clothes', name: '衣服 02', mask: 'images/avatar/clothes_base_02_mask.png', line: 'images/avatar/clothes_base_02_line.png' },
     { id: 'cl_3', category: 'clothes', name: '衣服 03', mask: 'images/avatar/clothes_base_03_mask.png', line: 'images/avatar/clothes_base_03_line.png' },
+    { id: 'cl_4b', category: 'clothes', name: '衣服 04（黑）', mask: 'images/avatar/clothes_base_04_black.png', line: 'images/avatar/clothes_base_04_black.png' },
+    { id: 'cl_4w', category: 'clothes', name: '衣服 04（白）', mask: 'images/avatar/clothes_base_04_white.png', line: 'images/avatar/clothes_base_04_white.png' },
+    { id: 'cl_5', category: 'clothes', name: '衣服 05', mask: 'images/avatar/clothes_base_05.png', line: 'images/avatar/clothes_base_05.png' },
 
     // --- 外套 (outer) ---
     { id: 'ou_1', category: 'outer', name: '外套 01', mask: 'images/avatar/clothes_outer_01_mask.png', line: 'images/avatar/clothes_outer_01_line.png' },
